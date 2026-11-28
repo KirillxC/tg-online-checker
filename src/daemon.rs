@@ -301,9 +301,43 @@ pub async fn run_daemon(
     ));
 
     let mut next_poll = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+    let mut next_update_check = tokio::time::Instant::now() + std::time::Duration::from_secs(120);
 
     loop {
         tokio::select! {
+            _ = tokio::time::sleep_until(next_update_check) => {
+                next_update_check = tokio::time::Instant::now() + std::time::Duration::from_secs(86_400);
+                let db_u = Arc::clone(&db);
+                let updated = tokio::task::spawn_blocking(move || {
+                    match crate::updater::check_latest_version() {
+                        Ok(Some(tag)) => {
+                            {
+                                let g = db_u.lock().unwrap();
+                                let _ = g.add_log("info", &format!("Найдено обновление {tag}, скачиваем..."));
+                            }
+                            match crate::updater::download_and_replace(&tag) {
+                                Ok(msg) => {
+                                    let g = db_u.lock().unwrap();
+                                    let _ = g.add_log("info", &format!("{msg}. Перезапуск..."));
+                                    true
+                                }
+                                Err(e) => {
+                                    let g = db_u.lock().unwrap();
+                                    let _ = g.add_log("error", &format!("Ошибка автообновления: {e}"));
+                                    false
+                                }
+                            }
+                        }
+                        Ok(None) => false,
+                        Err(_) => false,
+                    }
+                }).await.unwrap_or(false);
+
+                if updated {
+                    // Выходим из цикла — systemd (Restart=always) сразу поднимет новый бинарник
+                    break;
+                }
+            }
             Some(conn_res) = conn_rx.recv() => {
                 connect_task = None;
                 match conn_res {

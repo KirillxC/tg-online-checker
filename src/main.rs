@@ -5,6 +5,7 @@ mod proxy_bridge;
 mod session_loader;
 mod systemd;
 mod tui;
+mod updater;
 
 use anyhow::Result;
 use clap::Parser;
@@ -24,6 +25,10 @@ struct Args {
     #[arg(long)]
     install_systemd: bool,
 
+    /// Проверить и установить обновление с GitHub
+    #[arg(long = "upd", alias = "update")]
+    upd: bool,
+
     /// Папка с файлами .session и .json
     #[arg(long, default_value = "sessions")]
     sessions: PathBuf,
@@ -39,7 +44,16 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Поддержка как --upd, так и -upd
+    if std::env::args().any(|a| a == "-upd" || a == "--upd" || a == "--update") {
+        return updater::run_manual_update();
+    }
+
     let args = Args::parse();
+
+    if args.upd {
+        return updater::run_manual_update();
+    }
 
     if args.install_systemd {
         let cwd = std::env::current_dir()?;
