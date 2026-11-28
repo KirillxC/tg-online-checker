@@ -1,0 +1,9 @@
+/target/
+*.db
+*.db-wal
+*.db-shm
+*.log
+sessions/*.session
+sessions/*.session-journal
+sessions/*.json
+!sessions/.gitkeep
