@@ -87,9 +87,9 @@ async fn connect_client(
         let _ = runner.run().await;
     });
 
-    let me = tokio::time::timeout(std::time::Duration::from_secs(20), client.get_me())
+    let me = tokio::time::timeout(std::time::Duration::from_secs(45), client.get_me())
         .await
-        .context("Таймаут подключения к Telegram (20с)")??;
+        .context("Таймаут подключения к Telegram (45с)")??;
 
     let full_name = [
         me.first_name().unwrap_or(""),

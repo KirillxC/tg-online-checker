@@ -195,7 +195,7 @@ impl TuiState {
     }
 }
 
-pub async fn run_tui(db_path: PathBuf) -> Result<()> {
+pub async fn run_tui(db_path: PathBuf, debug: bool) -> Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
@@ -239,6 +239,22 @@ pub async fn run_tui(db_path: PathBuf) -> Result<()> {
         DisableMouseCapture
     )?;
     terminal.show_cursor()?;
+
+    state.reload_from_db();
+    let limit = if debug { 30 } else { 10 };
+    let logs = state.db.get_recent_logs(limit).unwrap_or_default();
+    if debug || logs.iter().any(|l| l.level == "error") {
+        eprintln!("\n--- Логи TG Online Tracker (conn: {}, systemd: {}) ---", state.conn_state, state.systemd_state);
+        for l in logs {
+            let t = Local
+                .timestamp_opt(l.ts as i64, 0)
+                .single()
+                .map(|d| d.format("%H:%M:%S").to_string())
+                .unwrap_or_default();
+            eprintln!("[{t}] [{}] {}", l.level, l.message);
+        }
+    }
+
     res
 }
 

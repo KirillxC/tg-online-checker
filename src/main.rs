@@ -29,6 +29,10 @@ struct Args {
     #[arg(long = "upd", alias = "update")]
     upd: bool,
 
+    /// Выводить расширенные логи при выходе (можно также -debug)
+    #[arg(long)]
+    debug: bool,
+
     /// Папка с файлами .session и .json
     #[arg(long, default_value = "sessions")]
     sessions: PathBuf,
@@ -44,12 +48,17 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    // Поддержка как --upd, так и -upd
-    if std::env::args().any(|a| a == "-upd" || a == "--upd" || a == "--update") {
+    let raw_args: Vec<String> = std::env::args().collect();
+    if raw_args.iter().any(|a| a == "-upd" || a == "--upd" || a == "--update") {
         return updater::run_manual_update();
     }
+    let force_debug = raw_args.iter().any(|a| a == "-debug" || a == "--debug");
+    let filtered_args: Vec<String> = raw_args
+        .into_iter()
+        .filter(|a| a != "-debug")
+        .collect();
 
-    let args = Args::parse();
+    let args = Args::parse_from(filtered_args);
 
     if args.upd {
         return updater::run_manual_update();
@@ -72,5 +81,5 @@ async fn main() -> Result<()> {
         let _ = systemd::start_service();
     }
 
-    tui::run_tui(args.db).await
+    tui::run_tui(args.db, args.debug || force_debug).await
 }
