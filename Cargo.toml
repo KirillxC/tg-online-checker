@@ -1,6 +1,6 @@
 [package]
 name = "tg-online-tracker"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2024"
 description = "TUI-трекер онлайн-статусов Telegram на Rust с systemd-демоном и управлением MTProto Proxy"
 

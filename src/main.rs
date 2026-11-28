@@ -1,6 +1,7 @@
 mod daemon;
 mod db;
 mod ipc;
+mod login;
 mod proxy_bridge;
 mod session_loader;
 mod systemd;
@@ -29,6 +30,10 @@ struct Args {
     #[arg(long = "upd", alias = "update")]
     upd: bool,
 
+    /// Войти в аккаунт Telegram по номеру телефона (с сохранением .session + .json)
+    #[arg(long)]
+    login: bool,
+
     /// Выводить расширенные логи при выходе (можно также -debug)
     #[arg(long)]
     debug: bool,
@@ -53,15 +58,20 @@ async fn main() -> Result<()> {
         return updater::run_manual_update();
     }
     let force_debug = raw_args.iter().any(|a| a == "-debug" || a == "--debug");
+    let force_login = raw_args.iter().any(|a| a == "-login" || a == "--login");
     let filtered_args: Vec<String> = raw_args
         .into_iter()
-        .filter(|a| a != "-debug")
+        .filter(|a| a != "-debug" && a != "-login")
         .collect();
 
     let args = Args::parse_from(filtered_args);
 
     if args.upd {
         return updater::run_manual_update();
+    }
+
+    if args.login || force_login {
+        return login::run_phone_login(args.sessions, args.db).await;
     }
 
     if args.install_systemd {
