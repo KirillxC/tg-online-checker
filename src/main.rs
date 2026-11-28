@@ -15,28 +15,34 @@ use std::path::PathBuf;
 #[derive(Parser, Debug)]
 #[command(
     name = "tg-tracker",
-    about = "TUI-трекер онлайн-статусов Telegram на Rust с systemd-демоном и MTProto Proxy"
+    version,
+    about = "TUI-трекер онлайн-статусов Telegram на Rust с systemd-демоном и MTProto Proxy",
+    after_help = "Дополнительные короткие флаги: -login, -upd, -debug, -delete"
 )]
 struct Args {
-    /// Запуск в режиме фонового демона (для systemd)
+    /// Войти в аккаунт Telegram по номеру телефона (с сохранением .session + .json)
     #[arg(long)]
-    daemon: bool,
-
-    /// Установить и запустить systemd --user сервис
-    #[arg(long)]
-    install_systemd: bool,
+    login: bool,
 
     /// Проверить и установить обновление с GitHub
     #[arg(long = "upd", alias = "update")]
     upd: bool,
 
-    /// Войти в аккаунт Telegram по номеру телефона (с сохранением .session + .json)
-    #[arg(long)]
-    login: bool,
-
-    /// Выводить расширенные логи при выходе (можно также -debug)
+    /// Выводить расширенные логи при выходе из TUI
     #[arg(long)]
     debug: bool,
+
+    /// Установить и запустить systemd --user сервис
+    #[arg(long)]
+    install_systemd: bool,
+
+    /// Полностью удалить программу, systemd-сервис, ярлык и данные
+    #[arg(long, alias = "uninstall")]
+    delete: bool,
+
+    /// Запуск в режиме фонового демона (для systemd)
+    #[arg(long)]
+    daemon: bool,
 
     /// Папка с файлами .session и .json
     #[arg(long, default_value = "sessions")]
@@ -54,6 +60,9 @@ struct Args {
 #[tokio::main]
 async fn main() -> Result<()> {
     let raw_args: Vec<String> = std::env::args().collect();
+    if raw_args.iter().any(|a| a == "-delete" || a == "--delete" || a == "--uninstall") {
+        return systemd::uninstall_all();
+    }
     if raw_args.iter().any(|a| a == "-upd" || a == "--upd" || a == "--update") {
         return updater::run_manual_update();
     }
@@ -66,10 +75,12 @@ async fn main() -> Result<()> {
 
     let args = Args::parse_from(filtered_args);
 
+    if args.delete {
+        return systemd::uninstall_all();
+    }
     if args.upd {
         return updater::run_manual_update();
     }
-
     if args.login || force_login {
         return login::run_phone_login(args.sessions, args.db).await;
     }

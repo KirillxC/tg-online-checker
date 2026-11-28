@@ -77,6 +77,48 @@ pub fn start_service() -> Result<()> {
     run_systemctl(&["--user", "start", SERVICE_NAME])
 }
 
+pub fn uninstall_all() -> Result<()> {
+    let home = std::env::var("HOME").context("Не задана переменная HOME")?;
+    let home_path = PathBuf::from(&home);
+
+    println!("Остановка и удаление systemd-сервиса...");
+    let _ = Command::new("systemctl")
+        .args(["--user", "disable", "--now", SERVICE_NAME])
+        .output();
+
+    if let Ok(svc) = service_file_path() {
+        let _ = fs::remove_file(svc);
+    }
+    let _ = Command::new("systemctl")
+        .args(["--user", "daemon-reload"])
+        .output();
+
+    let sock = crate::ipc::socket_path();
+    let _ = fs::remove_file(sock);
+
+    let desktop = home_path.join(".local/share/applications/tg-online-tracker.desktop");
+    if desktop.exists() {
+        let _ = fs::remove_file(&desktop);
+        let _ = Command::new("update-desktop-database")
+            .arg(home_path.join(".local/share/applications"))
+            .output();
+    }
+
+    let data_dir = home_path.join(".local/share/tg-online-checker");
+    if data_dir.exists() {
+        println!("Удаление данных {:?}...", data_dir);
+        fs::remove_dir_all(&data_dir)?;
+    }
+
+    let bin_wrapper = home_path.join(".local/bin/tg-tracker");
+    let bin_real = home_path.join(".local/bin/tg-tracker-bin");
+    let _ = fs::remove_file(&bin_wrapper);
+    let _ = fs::remove_file(&bin_real);
+
+    println!("TG Online Tracker полностью удалён с устройства.");
+    Ok(())
+}
+
 fn run_systemctl(args: &[&str]) -> Result<()> {
     let out = Command::new("systemctl").args(args).output()?;
     if !out.status.success() {
