@@ -29,18 +29,22 @@ pub struct DaemonResponse {
 }
 
 pub async fn send_command(cmd: &DaemonCommand) -> Result<DaemonResponse> {
-    let path = socket_path();
-    let stream = UnixStream::connect(&path).await?;
-    let (reader, mut writer) = stream.into_split();
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        let path = socket_path();
+        let stream = UnixStream::connect(&path).await?;
+        let (reader, mut writer) = stream.into_split();
 
-    let mut payload = serde_json::to_string(cmd)?;
-    payload.push('\n');
-    writer.write_all(payload.as_bytes()).await?;
-    writer.flush().await?;
+        let mut payload = serde_json::to_string(cmd)?;
+        payload.push('\n');
+        writer.write_all(payload.as_bytes()).await?;
+        writer.flush().await?;
 
-    let mut buf_reader = BufReader::new(reader);
-    let mut line = String::new();
-    buf_reader.read_line(&mut line).await?;
-    let resp: DaemonResponse = serde_json::from_str(line.trim())?;
-    Ok(resp)
+        let mut buf_reader = BufReader::new(reader);
+        let mut line = String::new();
+        buf_reader.read_line(&mut line).await?;
+        let resp: DaemonResponse = serde_json::from_str(line.trim())?;
+        Ok(resp)
+    })
+    .await
+    .map_err(|_| anyhow::anyhow!("Таймаут ответа от демона (3с)"))?
 }

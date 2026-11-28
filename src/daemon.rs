@@ -277,22 +277,47 @@ pub async fn run_daemon(
     });
 
     let mut active_client: Option<ActiveClient> = None;
+    let (conn_tx, mut conn_rx) = mpsc::channel::<Result<ActiveClient>>(4);
 
-    // Первичное подключение
-    let init_proxy = db.lock().unwrap().get_active_proxy().ok().flatten();
-    match connect_client(&sessions_dir, &db, init_proxy).await {
-        Ok(ac) => active_client = Some(ac),
-        Err(e) => {
+    let spawn_connect = |sessions_dir: PathBuf,
+                         db: Arc<Mutex<TrackerDb>>,
+                         conn_tx: mpsc::Sender<Result<ActiveClient>>| {
+        {
             let g = db.lock().unwrap();
-            let _ = g.set_daemon_status("conn_state", "error");
-            let _ = g.add_log("error", &format!("Ошибка подключения: {e}"));
+            let _ = g.set_daemon_status("conn_state", "connecting");
         }
-    }
+        let proxy = db.lock().unwrap().get_active_proxy().ok().flatten();
+        tokio::spawn(async move {
+            let res = connect_client(&sessions_dir, &db, proxy).await;
+            let _ = conn_tx.send(res).await;
+        })
+    };
+
+    // Первичное подключение в фоне (не блокирует приём команд от TUI!)
+    let mut connect_task: Option<tokio::task::JoinHandle<()>> = Some(spawn_connect(
+        sessions_dir.clone(),
+        Arc::clone(&db),
+        conn_tx.clone(),
+    ));
 
     let mut next_poll = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
 
     loop {
         tokio::select! {
+            Some(conn_res) = conn_rx.recv() => {
+                connect_task = None;
+                match conn_res {
+                    Ok(ac) => {
+                        active_client = Some(ac);
+                        next_poll = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
+                    }
+                    Err(e) => {
+                        let g = db.lock().unwrap();
+                        let _ = g.set_daemon_status("conn_state", "error");
+                        let _ = g.add_log("error", &format!("Ошибка подключения: {e}"));
+                    }
+                }
+            }
             _ = tokio::time::sleep_until(next_poll) => {
                 if let Some(ref ac) = active_client {
                     poll_targets(&ac.client, &db).await;
@@ -353,38 +378,40 @@ pub async fn run_daemon(
                         }
                     }
                     DaemonCommand::ReloadProxy => {
+                        if let Some(t) = connect_task.take() {
+                            t.abort();
+                        }
                         if let Some(old) = active_client.take() {
                             old.shutdown().await;
                         }
                         {
                             let g = db.lock().unwrap();
-                            let _ = g.set_daemon_status("conn_state", "connecting");
                             let _ = g.add_log("info", "Переподключение с новым прокси...");
                         }
-                        let new_proxy = db.lock().unwrap().get_active_proxy().ok().flatten();
-                        let resp = match connect_client(&sessions_dir, &db, new_proxy).await {
-                            Ok(ac) => {
-                                active_client = Some(ac);
-                                next_poll = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
-                                DaemonResponse { ok: true, message: "Прокси применён".into() }
-                            }
-                            Err(e) => {
-                                let g = db.lock().unwrap();
-                                let _ = g.set_daemon_status("conn_state", "error");
-                                let _ = g.add_log("error", &format!("Ошибка переподключения: {e}"));
-                                DaemonResponse { ok: false, message: format!("Ошибка: {e}") }
-                            }
-                        };
-                        let _ = reply.send(resp);
+                        connect_task = Some(spawn_connect(
+                            sessions_dir.clone(),
+                            Arc::clone(&db),
+                            conn_tx.clone(),
+                        ));
+                        let _ = reply.send(DaemonResponse {
+                            ok: true,
+                            message: "Переподключение запущено...".into(),
+                        });
                     }
                     DaemonCommand::PingProxies => {
-                        let proxies = db.lock().unwrap().list_proxies().unwrap_or_default();
-                        for p in proxies {
-                            let lat = check_proxy_latency(&p.server, p.port).await;
-                            let g = db.lock().unwrap();
-                            let _ = g.update_proxy_latency(p.id, lat);
-                        }
-                        let _ = reply.send(DaemonResponse { ok: true, message: "Пинг всех прокси обновлён".into() });
+                        let db_p = Arc::clone(&db);
+                        tokio::spawn(async move {
+                            let proxies = db_p.lock().unwrap().list_proxies().unwrap_or_default();
+                            for p in proxies {
+                                let lat = check_proxy_latency(&p.server, p.port).await;
+                                let g = db_p.lock().unwrap();
+                                let _ = g.update_proxy_latency(p.id, lat);
+                            }
+                        });
+                        let _ = reply.send(DaemonResponse {
+                            ok: true,
+                            message: "Проверка пинга запущена".into(),
+                        });
                     }
                 }
             }

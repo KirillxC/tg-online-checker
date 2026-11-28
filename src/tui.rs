@@ -215,7 +215,7 @@ pub async fn run_tui(db_path: PathBuf) -> Result<()> {
 
         if event::poll(Duration::from_millis(100))? {
             match event::read()? {
-                Event::Key(key) if key.kind == KeyEventKind::Press => {
+                Event::Key(key) if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) => {
                     if handle_key(&mut state, key).await {
                         break Ok(());
                     }
