@@ -180,6 +180,46 @@ impl TrackerDb {
         Ok(out)
     }
 
+    pub fn get_combined_feed(&self, limit: usize) -> Result<Vec<LogEntry>> {
+        let mut stmt = self.conn.prepare(
+            "
+            SELECT ts, level, message FROM (
+                SELECT ts, level, message FROM daemon_logs
+                UNION ALL
+                SELECT
+                    e.timestamp AS ts,
+                    CASE e.status
+                        WHEN 'online' THEN 'online'
+                        WHEN 'offline' THEN 'offline'
+                        ELSE 'status'
+                    END AS level,
+                    CASE e.status
+                        WHEN 'online' THEN '● ' || t.display_name || COALESCE(' (@' || t.username || ')', '') || ' зашёл в сеть'
+                        WHEN 'offline' THEN '○ ' || t.display_name || COALESCE(' (@' || t.username || ')', '') || ' вышел из сети'
+                        ELSE '◐ ' || t.display_name || COALESCE(' (@' || t.username || ')', '') || ' → ' || e.status
+                    END AS message
+                FROM status_events e
+                JOIN targets t ON t.user_id = e.user_id
+            )
+            ORDER BY ts DESC
+            LIMIT ?1
+            ",
+        )?;
+        let rows = stmt
+            .query_map(params![limit as i64], |r| {
+                Ok(LogEntry {
+                    id: 0,
+                    ts: r.get(0)?,
+                    level: r.get(1)?,
+                    message: r.get(2)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut out = rows;
+        out.reverse();
+        Ok(out)
+    }
+
     pub fn upsert_target(
         &self,
         user_id: i64,

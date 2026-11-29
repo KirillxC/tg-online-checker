@@ -172,7 +172,7 @@ impl TuiState {
         if self.proxy_selected_idx > self.proxies.len() {
             self.proxy_selected_idx = self.proxies.len();
         }
-        self.logs = self.db.get_recent_logs(60).unwrap_or_default();
+        self.logs = self.db.get_combined_feed(60).unwrap_or_default();
         self.account_label = self
             .db
             .get_daemon_status("account_label")
@@ -1061,6 +1061,9 @@ fn draw_logs(f: &mut ratatui::Frame, area: Rect, state: &TuiState) {
             let col = match l.level.as_str() {
                 "error" => Color::Red,
                 "warn" => Color::Yellow,
+                "online" => Color::LightGreen,
+                "offline" => Color::DarkGray,
+                "status" => Color::Yellow,
                 _ => Color::Gray,
             };
             Line::from(vec![
