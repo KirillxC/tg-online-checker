@@ -66,6 +66,11 @@ WantedBy=default.target
 
     run_systemctl(&["--user", "daemon-reload"])?;
     run_systemctl(&["--user", "enable", "--now", SERVICE_NAME])?;
+    if let Ok(user) = std::env::var("USER") {
+        let _ = Command::new("loginctl")
+            .args(["enable-linger", &user])
+            .output();
+    }
     Ok(format!("Сервис {} установлен и запущен", SERVICE_NAME))
 }
 
